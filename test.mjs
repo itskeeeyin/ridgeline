@@ -70,6 +70,13 @@ assert('canyon corridor stays open', heightAt('canyon', 0, 400) < 30)
 assert('input buffer 120 ms', INPUT_BUFFER_MS === 120)
 assert('response budget 50 ms', inputLatencyBudgetMs().response === 50)
 assert('canyon duration in range', placeSpec('canyon').duration >= 40 && placeSpec('canyon').duration <= 70)
+assert('fjord cliff is a wall', heightAt('fjord', 140, 400) > heightAt('fjord', 0, 400) + 400)
+assert('ice crevasse walls rise', heightAt('ice', 40, 400) > heightAt('ice', 0, 400) + 150)
+assert('sinkhole drops', heightAt('sinkhole', 0, placeSpec('sinkhole').length * 0.62) < heightAt('sinkhole', 80, 200) - 20)
+assert('each place lasts 40 to 70s', PLACE_ORDER.every((id) => placeSpec(id).duration >= 40 && placeSpec(id).duration <= 70))
+assert('later places are harder', placeSpec('sinkhole').difficulty > placeSpec('canyon').difficulty)
+assert('catch slowdown is half a second', (await import('./src/constants.js')).CATCH_SLOW_S === 0.5)
+assert('retry under a second', (await import('./src/constants.js')).RETRY_MS < 1000)
 
 {
   const save = recordLanding({ bestHeight: 90, gear: { suit: 'navy', visor: 'mirror', unlocked: ['navy'] }, jumps: 0 }, 55)

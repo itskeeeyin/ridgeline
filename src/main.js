@@ -14,6 +14,7 @@ import {
   posePilot,
   updateCanopy,
   updatePackVisual,
+  applyGear,
 } from './models.js'
 import { createPhysics } from './physics.js'
 import { PLACE_ORDER, buildPlace, heightAt, spawnFor, updatePlace } from './places.js'
@@ -60,6 +61,9 @@ let running = 0
 let crashAt = 0
 let introT = 0
 let reduceMotion = false
+let landT = 0
+let strapOn = 0
+let nodT = 0
 
 const pilotBody = {
   x: 0, y: 200, z: 40,
@@ -79,6 +83,8 @@ let packMesh
 let canopy
 let plane
 let hookPlane
+let hookCable
+let pilotLight
 let pilotPhys
 let packPhys
 let shadow
@@ -90,19 +96,21 @@ function currentPlace() {
 function refreshTitle() {
   bestEl.textContent = save.bestHeight == null ? 'Best height —' : `Best height ${save.bestHeight.toFixed(0)} m`
   gearLine.textContent = `${save.gear.suit} suit · ${save.gear.visor} visor`
+  if (pilotMesh) applyGear(pilotMesh, save.gear)
 }
 
 function setMode(next) {
   mode = next
   document.body.dataset.mode = next === 'title' ? 'title' : next === 'crash' ? 'crash' : 'fly'
   titleEl.hidden = next !== 'title'
-  scoreEl.hidden = !(next === 'score' || (packed && (next === 'fly' || next === 'canopy')))
+  scoreEl.hidden = !(next === 'score' || (packed && (next === 'fly' || next === 'canopy' || next === 'score')))
   whiteEl.hidden = next !== 'crash'
 }
 
 async function boot() {
   physics = await createPhysics()
   bootEl.hidden = true
+  reduceMotion = !!save.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches
   refreshTitle()
   await loadPlace(currentPlace(), true)
   setMode('title')
@@ -131,6 +139,9 @@ function resetActors(spawn, attract) {
   jumpClock = 0
   introT = 0
   slow = 1
+  landT = 0
+  strapOn = 0
+  nodT = 0
   Object.assign(pilotBody, {
     x: spawn.pilot.x,
     y: spawn.pilot.y,
@@ -161,12 +172,19 @@ function addActors() {
   plane = makePlane()
   hookPlane = makeHookPlane()
   hookPlane.visible = false
+  hookCable = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.035, 0.035, 1, 6),
+    new THREE.MeshStandardMaterial({ color: 0x555550 }),
+  )
+  hookCable.visible = false
+  pilotLight = new THREE.PointLight(0xffe2c4, 2.1, 22)
   shadow = new THREE.Mesh(
     new THREE.CircleGeometry(1.1, 16),
     new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28 }),
   )
   shadow.rotation.x = -Math.PI / 2
-  scene.add(pilotMesh, packMesh, canopy, plane, hookPlane, shadow)
+  applyGear(pilotMesh, save.gear)
+  scene.add(pilotMesh, packMesh, canopy, plane, hookPlane, hookCable, pilotLight, shadow)
   const spawn = spawnFor(currentPlace())
   plane.position.set(spawn.plane.x, spawn.plane.y, spawn.plane.z)
   pilotPhys = physics.addCapsule(0.45, 0.28, pilotBody.x, pilotBody.y, pilotBody.z)
@@ -178,6 +196,10 @@ function startJump() {
   setMode('intro')
   introT = 0
   loadPlace(currentPlace(), false)
+}
+
+function difficulty() {
+  return placeState?.spec?.difficulty || 0
 }
 
 function crash() {
@@ -193,17 +215,27 @@ function crash() {
 
 function syncMeshes() {
   pilotMesh.position.set(pilotBody.x, pilotBody.y, pilotBody.z)
-  pilotMesh.rotation.set(pilotBody.pitch, pilotBody.heading, -pilotBody.bank + pilotBody.roll)
+  if (pilotLight) pilotLight.position.set(pilotBody.x - 1.2, pilotBody.y + 1.6, pilotBody.z - 2.2)
+  if (mode === 'land') {
+    pilotMesh.rotation.set(-Math.PI / 2 + 0.06, pilotBody.heading, 0)
+  } else if (mode === 'hook') {
+    pilotMesh.rotation.set(-0.55, pilotBody.heading, 0)
+  } else {
+    pilotMesh.rotation.set(pilotBody.pitch, pilotBody.heading, -pilotBody.bank + pilotBody.roll)
+  }
   if (packed) {
     packMesh.visible = true
+    packMesh.userData.body.visible = true
+    packMesh.userData.flap.visible = true
+    packMesh.userData.strap.visible = true
+    if (packMesh.userData.handle) packMesh.userData.handle.visible = true
     packMesh.position.set(pilotBody.x, pilotBody.y + 0.08, pilotBody.z - 0.28)
-    packMesh.scale.setScalar(1.05)
+    packMesh.scale.setScalar(0.92)
     packMesh.rotation.set(pilotBody.pitch, pilotBody.heading, -pilotBody.bank)
   } else {
     packMesh.position.set(packState.x, packState.y, packState.z)
-    packMesh.scale.setScalar(1.55)
-    packMesh.rotation.x += 0.04
-    packMesh.rotation.z += 0.03
+    packMesh.scale.setScalar(catchPhase !== 'none' ? 0.92 : 1.55)
+    packMesh.rotation.set(0.15, time * 0.7, 0.08)
   }
   const ground = heightAt(currentPlace(), pilotBody.x, pilotBody.z)
   const agl = Math.max(0.2, pilotBody.y - ground)
@@ -212,9 +244,30 @@ function syncMeshes() {
   shadow.scale.setScalar(s * (1 + (12 / agl)))
   shadow.material.opacity = clamp(0.45 - agl / 180, 0.08, 0.4)
   canopy.position.copy(pilotMesh.position)
-  canopy.position.y += 2.4
   canopy.rotation.y = pilotBody.heading
-  updateCanopy(canopy, chute)
+  if (mode === 'land') {
+    canopy.position.y += 0.25
+    canopy.position.z -= 1.4 + landT * 1.8
+    updateCanopy(canopy, Math.max(0, 1 - landT * 2.4))
+    if (landT > 0.7) canopy.visible = false
+  } else if (mode === 'hook') {
+    canopy.visible = false
+  } else {
+    canopy.position.y += 2.4
+    updateCanopy(canopy, chute)
+  }
+  if (mode === 'hook' && hookCable) {
+    hookCable.visible = true
+    const from = hookPlane.position
+    const dx = pilotBody.x - from.x
+    const dy = pilotBody.y + 0.3 - from.y
+    const dz = pilotBody.z - from.z
+    const len = Math.max(0.5, Math.hypot(dx, dy, dz))
+    hookCable.scale.set(1, len, 1)
+    hookCable.position.set(from.x + dx * 0.5, from.y + dy * 0.5, from.z + dz * 0.5)
+    hookCable.lookAt(pilotBody.x, pilotBody.y + 0.3, pilotBody.z)
+    hookCable.rotateX(Math.PI / 2)
+  } else if (hookCable) hookCable.visible = false
   posePilot(pilotMesh, {
     dive: lastInput?.dive || 0,
     flare: lastInput?.flare || 0,
@@ -223,17 +276,21 @@ function syncMeshes() {
     speed: pilotBody.speed,
     packed,
     catchPhase,
-    running,
+    running: mode === 'land' || mode === 'hook' ? Math.max(landT, 0.01) : 0,
     lookGround: packed && agl < 80,
+    chute,
+    strapOn,
+    nod: nodT > 0,
   }, time)
   if (!packed) {
     packState.history.unshift({ x: packState.x, y: packState.y, z: packState.z })
-    if (packState.history.length > 60) packState.history.pop()
+    if (packState.history.length > 180) packState.history.pop()
     packMesh.userData.ribbon.visible = true
     updatePackVisual(packMesh, time, packState.history)
   } else {
     packMesh.userData.ribbon.visible = false
     packMesh.userData.light.visible = false
+    if (packMesh.userData.glow) packMesh.userData.glow.intensity = 0
   }
 }
 
@@ -250,15 +307,16 @@ function chasePack(dt, dist) {
     return
   }
   const far = dist > 55
-  const near = dist < 18
-  const wait = far ? 0.97 : 1
-  const run = near ? 1.03 : 1
+  const near = dist < 16
+  const wait = far ? 0.96 : 1
+  const run = near && !lastInput.reach ? 1.026 : near ? 1.006 : 1
   const assist = wait * run
-  const cruise = 41.2 * assist
+  const cruise = (42.05 + difficulty() * 0.12) * assist
   const sink = 8.85
+  const weave = Math.sin(time * (0.55 + difficulty() * 0.12)) * (0.35 + difficulty() * 0.28)
   packState.vel.z = mix(packState.vel.z, cruise, 1 - Math.exp(-1.8 * dt))
-  packState.vel.y = mix(packState.vel.y, -sink + (pilotBody.y - 3.1 - packState.y) * 0.22, 1 - Math.exp(-1.5 * dt))
-  packState.vel.x = mix(packState.vel.x, (pilotBody.x + 0.35 - packState.x) * 0.45, 1 - Math.exp(-1.2 * dt))
+  packState.vel.y = mix(packState.vel.y, -sink + (pilotBody.y - 3.1 - packState.y) * 0.28, 1 - Math.exp(-1.5 * dt))
+  packState.vel.x = mix(packState.vel.x, (pilotBody.x + 0.35 + weave - packState.x) * 0.55, 1 - Math.exp(-1.2 * dt))
   const floor = heightAt(currentPlace(), packState.x, packState.z) + 1.2
   packState.x += packState.vel.x * dt
   packState.y += packState.vel.y * dt
@@ -274,36 +332,42 @@ function chasePack(dt, dist) {
       packState.ride = placeState.group.userData.train
     }
   }
-  if (spec.packEscape === 'waterfall' && packState.z > 940 && packState.z < 1040) {
-    packState.vel.y -= 12 * dt
-    packState.x = mix(packState.x, -78, 0.04)
-  }
-  if (spec.packEscape === 'roof' && packState.z > 1360 && packState.z < 1480) {
-    packState.y = Math.max(packState.y, 50 - (packState.z - 1360) * 0.2)
-    packState.vel.z += 4 * dt
-  }
-  if (spec.packEscape === 'avalanche' && packState.z > 1200) {
-    packState.vel.z += 10 * dt
-    packState.x += Math.sin(time * 3) * 2 * dt
-  }
-  if (spec.packEscape === 'hole' && packState.z > spec.length * 0.55) {
+  if (spec.packEscape === 'waterfall' && jumpClock > 16 && packState.z > 920 && packState.z < 1080) {
     packState.vel.y -= 8 * dt
+    packState.x = mix(packState.x, -22, 0.04)
+  } else if (spec.packEscape === 'waterfall' && packState.z >= 1080 && packState.y < pilotBody.y - 7) {
+    packState.vel.y += 5 * dt
   }
-  if (spec.packEscape === 'lightning') {
-    packMesh.visible = placeState.flash > 0.5 || dist < 22
-  } else packMesh.visible = !packed
+  if (spec.packEscape === 'roof' && jumpClock > 28 && packState.z > 1280 && packState.z < 1500) {
+    packState.y = Math.max(packState.y, 50 - (packState.z - 1280) * 0.18)
+    packState.vel.z += 5 * dt
+    packState.x = mix(packState.x, 18, 0.04)
+  }
+  if (spec.packEscape === 'avalanche' && jumpClock > 28 && packState.z > 1100) {
+    packState.vel.z += 12 * dt
+    packState.x += Math.sin(time * 3) * 2 * dt
+    packState.vel.y -= 3 * dt
+  }
+  if (spec.packEscape === 'hole' && jumpClock > 26 && packState.z > spec.length * 0.52) {
+    packState.vel.y -= 10 * dt
+    packState.x = mix(packState.x, 0, 0.03)
+  }
+  if (spec.packEscape === 'lightning' && pilotBody.y > 80) {
+    packState.vel.y += 3.5 * dt
+  }
+  packMesh.visible = !packed
 }
 
 function tryCatch() {
-  if (packed || catchPhase !== 'none') return
+  if (packed || catchPhase !== 'none' || jumpClock < 1.4) return
   gloveWorld(pilotMesh, glove)
   const dx = glove.x - packState.x
   const dy = glove.y - packState.y
   const dz = glove.z - packState.z
   const d = Math.hypot(dx, dy, dz)
   const bodyGap = Math.hypot(pilotBody.x - packState.x, pilotBody.y - packState.y, pilotBody.z - packState.z)
-  const reach = lastInput.reach ? 1.7 : 0.55
-  if (d < reach || (lastInput.reach && bodyGap < 3.6)) {
+  const reach = lastInput.reach ? 2.2 : 0.7
+  if (d < reach || (lastInput.reach && bodyGap < 3.35)) {
     catchPhase = 'slow'
     catchT = 0
     slow = 0.22
@@ -312,21 +376,29 @@ function tryCatch() {
 
 function updateCatch(dt) {
   if (catchPhase === 'none') return
-  catchT += dt / Math.max(slow, 0.05)
+  catchT += dt
+  if (catchT >= CATCH_SLOW_S) slow = 1
   if (catchPhase === 'slow' && catchT > 0.12) catchPhase = 'slip'
-  if (catchPhase === 'slip' && catchT > 0.28) catchPhase = 'grip'
-  if (catchPhase === 'grip' && catchT > CATCH_SLOW_S) {
-    catchPhase = 'stow'
-    packed = true
-    pilotBody.packed = true
-    packMesh.visible = false
-    audio.stopMusic()
-    audio.click()
-    slow = 1
-    setMode('score')
+  if (catchPhase === 'slip' && catchT > 0.32) catchPhase = 'grip'
+  if (catchPhase === 'grip' && catchT > CATCH_SLOW_S) catchPhase = 'swing'
+  if (catchPhase === 'swing') {
+    packState.x = mix(packState.x, pilotBody.x, 0.16)
+    packState.y = mix(packState.y, pilotBody.y + 0.08, 0.16)
+    packState.z = mix(packState.z, pilotBody.z - 0.28, 0.16)
+    if (catchT > 0.92) catchPhase = 'strap'
   }
-  if (catchPhase === 'stow') {
-    packMesh.visible = false
+  if (catchPhase === 'strap') {
+    strapOn = Math.min(2, strapOn + dt * 2.4)
+    if (strapOn >= 1 && strapOn - dt * 2.4 < 1) audio.click()
+    if (strapOn >= 2) {
+      catchPhase = 'stow'
+      packed = true
+      pilotBody.packed = true
+      audio.stopMusic()
+      audio.click()
+      slow = 1
+      setMode('score')
+    }
   }
 }
 
@@ -341,11 +413,18 @@ function openChute() {
 
 function land() {
   running = 1
+  landT = 0
   save = recordLanding(save, openHeight)
   refreshTitle()
+  setMode('land')
+  chute = 1
+}
+
+function beginHook() {
   setMode('hook')
   hookPlane.visible = true
-  hookPlane.position.set(pilotBody.x, pilotBody.y + 8, pilotBody.z - 30)
+  hookPlane.position.set(pilotBody.x + 0.4, pilotBody.y + 8.5, pilotBody.z - 24)
+  running = 0
 }
 
 function step(dt) {
@@ -397,8 +476,13 @@ function step(dt) {
     } else {
       setMode('fly')
       pilotBody.vel = { x: 0.2, y: -10, z: 52 }
-      packState.vel = { x: 0.15, y: -9, z: 50 }
+      packState.x = pilotBody.x + 0.4
+      packState.y = pilotBody.y - 3.4
+      packState.z = pilotBody.z + 46
+      packState.vel = { x: 0.15, y: -9, z: 40 }
+      packState.history = []
       plane.visible = false
+      camera.position.set(pilotBody.x, pilotBody.y + 1.45, pilotBody.z - 5.2)
     }
     syncMeshes()
     updateCamera(dt, false)
@@ -409,14 +493,37 @@ function step(dt) {
   if (plane.visible) {
     plane.position.z += 62 * dt
     plane.position.y += 4 * dt
-    if (plane.position.z > pilotBody.z + 90) plane.visible = false
+    if (plane.position.z > pilotBody.z + 40) plane.visible = false
   }
   const ground = heightAt(currentPlace(), pilotBody.x, pilotBody.z)
   const wallGap = currentPlace() === 'canyon' || currentPlace() === 'ice' || currentPlace() === 'fjord'
     ? Math.max(0.6, 30 - Math.abs(pilotBody.x))
+    : currentPlace() === 'city'
+      ? Math.max(1.2, Math.abs(pilotBody.x) - 18)
+      : 80
+  const treeGap = currentPlace() === 'sinkhole' || currentPlace() === 'canyon' || currentPlace() === 'fjord'
+    ? Math.max(0.8, Math.abs(Math.abs(pilotBody.x) - 22) + 1.4)
     : 80
-  const clearance = Math.min(pilotBody.y - ground, wallGap)
+  const waterGap = currentPlace() === 'fjord' || currentPlace() === 'storm' || currentPlace() === 'sinkhole'
+    ? Math.max(0.4, pilotBody.y - (currentPlace() === 'sinkhole' ? 4 : 2.4))
+    : 80
+  const clearance = Math.min(pilotBody.y - ground, wallGap, treeGap, waterGap)
   const pose = poseFromInput(inputNow, pilotBody)
+
+  if (mode === 'land') {
+    landT += dt
+    const step = Math.floor(landT * 3.2)
+    const phase = (landT * 3.2) % 1
+    if (phase < 0.55) pilotBody.z += 3.4 * dt
+    pilotBody.y = heightAt(currentPlace(), pilotBody.x, pilotBody.z) + 0.98
+    pilotBody.pitch = 0.04
+    pilotBody.bank = 0
+    pilotBody.vel = { x: 0, y: 0, z: phase < 0.55 ? 3.4 : 0 }
+    if (landT > 1.55 || step >= 4) beginHook()
+    syncMeshes()
+    updateCamera(dt, false)
+    return
+  }
 
   if (mode === 'hook') {
     hookPlane.position.z += 40 * dt
@@ -424,11 +531,12 @@ function step(dt) {
     pilotBody.z += 18 * dt
     pilotBody.y += 6 * dt
     running = 0
-    if (hookPlane.position.z > pilotBody.z + 8) {
+    if (hookPlane.position.z > pilotBody.z + 22) {
       placeIndex = (placeIndex + 1) % PLACE_ORDER.length
       save.lastPlace = placeIndex
       writeSave(save)
       loadPlace(currentPlace(), false)
+      audio.unlock()
       setMode('intro')
     }
     syncMeshes()
@@ -439,11 +547,31 @@ function step(dt) {
   if (chute > 0) {
     chute = Math.min(1, chute + dt / 0.45)
     canopyStep(pilotBody, pose, dt)
-  } else if (catchPhase === 'none' || catchPhase === 'stow' || packed) {
+  } else {
     integrateFlight(pilotBody, pose, dt, clearance)
+    if (packed && currentPlace() === 'fjord') {
+      pilotBody.vel.y = Math.min(pilotBody.vel.y, -19.2)
+    }
   }
 
-  if (!packed) chasePack(dt, Math.hypot(pilotBody.x - packState.x, pilotBody.y - packState.y, pilotBody.z - packState.z))
+  if (currentPlace() === 'storm' && chute === 0) {
+    pilotBody.vel.y += 2.8 * dt
+  }
+
+  if (!packed && catchPhase === 'none') {
+    chasePack(dt, Math.hypot(pilotBody.x - packState.x, pilotBody.y - packState.y, pilotBody.z - packState.z))
+  } else if (!packed && catchPhase !== 'none') {
+    gloveWorld(pilotMesh, glove)
+    if (catchPhase === 'slip') {
+      packState.x = mix(packState.x, glove.x + 0.42, 0.1)
+      packState.y = mix(packState.y, glove.y - 0.62, 0.14)
+      packState.z = mix(packState.z, glove.z + 0.18, 0.1)
+    } else {
+      packState.x = mix(packState.x, glove.x, 0.25)
+      packState.y = mix(packState.y, glove.y, 0.25)
+      packState.z = mix(packState.z, glove.z, 0.25)
+    }
+  }
 
   pilotBody.x += pilotBody.vel.x * dt
   pilotBody.y += pilotBody.vel.y * dt
@@ -472,10 +600,14 @@ function step(dt) {
   if (inputNow.chute) openChute()
 
   const agl = pilotBody.y - heightAt(currentPlace(), pilotBody.x, pilotBody.z)
-  if (packed) {
+  if (packed && mode !== 'hook' && mode !== 'land') {
     scoreEl.hidden = false
     scoreEl.textContent = `${Math.max(0, agl).toFixed(0)}`
+  } else if (mode === 'land' || mode === 'hook') {
+    scoreEl.hidden = true
   }
+  nodT = Math.max(0, nodT - dt)
+  if (!packed && Math.sin(time * 0.35) > 0.995) nodT = 0.4
   audio.setFlight(pilotBody.speed, agl, packed ? null : Math.hypot(pilotBody.x - packState.x, pilotBody.y - packState.y, pilotBody.z - packState.z), agl < 40)
 
   if (mode !== 'intro' && (agl < (chute > 0.8 ? 1.3 : 1.6) || pilotBody.y < heightAt(currentPlace(), pilotBody.x, pilotBody.z) + 0.6)) {
@@ -494,8 +626,9 @@ function yawQuat(heading) {
 }
 
 function updateCamera(dt, attract) {
-  const back = 5.4
-  const up = 1.35
+  const portrait = camera.aspect < 0.85
+  const back = (mode === 'land' ? 3.4 : mode === 'canopy' ? 5.4 : packed ? 4.1 : 3.55) + (portrait ? 1.8 : 0)
+  const up = mode === 'land' ? 1.45 : 1.15
   const hx = Math.sin(pilotBody.heading)
   const hz = Math.cos(pilotBody.heading)
   const lean = reduceMotion ? 0 : pilotBody.bank * 0.33
@@ -504,24 +637,53 @@ function updateCamera(dt, attract) {
     pilotBody.y + up,
     pilotBody.z - hz * back,
   )
+  if (camera.position.y < heightAt(currentPlace(), camera.position.x, camera.position.z) + 1.4) {
+    camPos.y = heightAt(currentPlace(), pilotBody.x, pilotBody.z) + 2.4
+  }
   camera.position.lerp(camPos, 1 - Math.exp(-12 * dt))
-  camLook.set(pilotBody.x + hx * 10, pilotBody.y - 1.4, pilotBody.z + hz * 10)
+  camLook.set(pilotBody.x + hx * 5.2, pilotBody.y - (mode === 'land' ? 0.15 : 0.55), pilotBody.z + hz * 5.2)
   if (!packed && mode === 'fly' && packState.z > pilotBody.z) {
-    camLook.x = mix(camLook.x, packState.x, 0.22)
-    camLook.y = mix(camLook.y, packState.y, 0.18)
-    camLook.z = Math.max(camLook.z, packState.z)
+    camLook.x = mix(camLook.x, packState.x, portrait ? 0.48 : 0.34)
+    camLook.y = mix(camLook.y, packState.y, portrait ? 0.42 : 0.28)
+    camLook.z = mix(camLook.z, packState.z, 0.45)
+  }
+  if (catchPhase !== 'none' && catchPhase !== 'stow') {
+    camera.position.set(pilotBody.x + 2.4, pilotBody.y + 1.45, pilotBody.z - 5.1)
+    camLook.set(pilotBody.x + 0.2, pilotBody.y - 0.15, pilotBody.z + 1.4)
+  }
+  if (mode === 'canopy') {
+    camera.position.set(pilotBody.x + 0.6, pilotBody.y + 0.4, pilotBody.z - 7.2)
+    camLook.set(pilotBody.x, pilotBody.y + 2.8, pilotBody.z + 0.4)
+    camera.lookAt(camLook)
+  }
+  if (currentPlace() === 'canyon' || currentPlace() === 'fjord' || currentPlace() === 'ice') {
+    camera.position.x = clamp(camera.position.x, -16, 16)
   }
   camera.lookAt(camLook)
-  const fov = mix(55, 80, clamp((pilotBody.speed - 30) / 50))
-  camera.fov = mix(camera.fov, fov, 0.08)
+  const fov = mix(50, 68, clamp((pilotBody.speed - 30) / 50))
+  camera.fov = mix(camera.fov, catchPhase !== 'none' && catchPhase !== 'stow' ? 46 : fov, 0.1)
   camera.updateProjectionMatrix()
   if (attract) {
-    camera.position.set(pilotBody.x + 6, pilotBody.y + 2.4, pilotBody.z - 7)
-    camera.lookAt(pilotBody.x, pilotBody.y, pilotBody.z + 6)
+    const side = camera.aspect < 0.85 ? 9.5 : 6
+    camera.position.set(pilotBody.x + side, pilotBody.y + 2.4, pilotBody.z - 7)
+    camera.lookAt(pilotBody.x + (camera.aspect < 0.85 ? 2.4 : 0), pilotBody.y, pilotBody.z + 6)
   }
   if (mode === 'intro') {
     camera.position.set(plane.position.x + 9.2, plane.position.y + 1.6, plane.position.z - 6.4)
     camera.lookAt(pilotBody.x + 0.4, pilotBody.y - 0.3, packState.z + 2.2)
+  }
+  if (mode === 'land') {
+    const ground = heightAt(currentPlace(), pilotBody.x, pilotBody.z)
+    camera.position.set(pilotBody.x + 2.8, ground + 1.85, pilotBody.z - 3.8)
+    camera.lookAt(pilotBody.x, ground + 1.15, pilotBody.z + 0.4)
+  }
+  if (mode === 'hook') {
+    camera.position.set(pilotBody.x + 8.2, pilotBody.y + 3.6, pilotBody.z - 9)
+    camera.lookAt(
+      mix(pilotBody.x, hookPlane.position.x, 0.4),
+      mix(pilotBody.y + 1.1, hookPlane.position.y, 0.4),
+      mix(pilotBody.z, hookPlane.position.z, 0.45),
+    )
   }
 }
 
@@ -530,7 +692,7 @@ function frame(now) {
   last = now
   acc += raw * slow
   let steps = 0
-  while (acc >= DT && steps < 4) {
+  while (acc >= DT && steps < 8) {
     step(DT)
     acc -= DT
     steps++
@@ -563,7 +725,7 @@ window.addEventListener('keydown', (e) => {
 })
 
 window.__RIDGELINE = {
-  tune: 'pack-v5',
+  tune: 'pack-v7',
   get mode() { return mode },
   get packed() { return packed },
   get agl() { return pilotBody.y - heightAt(currentPlace(), pilotBody.x, pilotBody.z) },
@@ -572,7 +734,11 @@ window.__RIDGELINE = {
   get pack() { return { ...packState, vel: { ...packState.vel }, ticks: window.__PACK_TICKS || 0 } },
   get pilot() { return { ...pilotBody } },
   get cam() { return { x: camera.position.x, y: camera.position.y, z: camera.position.z, fov: camera.fov } },
+  get catchPhase() { return catchPhase },
+  get chute() { return chute },
+  get jumpClock() { return jumpClock },
   start: startJump,
+  setPlace(i) { placeIndex = i },
 }
 
 boot().catch((err) => {

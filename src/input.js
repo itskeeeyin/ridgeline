@@ -19,6 +19,8 @@ const KEYMAP = {
 export class Input {
   constructor() {
     this.held = Object.fromEntries(ACTIONS.map((a) => [a, false]))
+    this.keyHeld = Object.fromEntries(ACTIONS.map((a) => [a, false]))
+    this.tapHeld = Object.fromEntries(ACTIONS.map((a) => [a, false]))
     this.pressedAt = Object.fromEntries(ACTIONS.map((a) => [a, 0]))
     this.consumed = Object.fromEntries(ACTIONS.map((a) => [a, 0]))
     this.axis = { x: 0, y: 0 }
@@ -32,12 +34,14 @@ export class Input {
       const action = KEYMAP[code]
       if (!action) return
       this.held[action] = true
+      this.keyHeld[action] = true
       this.pressedAt[action] = performance.now()
       this.lastEvent = this.pressedAt[action]
     }
     const up = (code) => {
       const action = KEYMAP[code]
       if (!action) return
+      this.keyHeld[action] = false
       this.held[action] = false
     }
     window.addEventListener('keydown', (e) => {
@@ -46,7 +50,11 @@ export class Input {
     })
     window.addEventListener('keyup', (e) => up(e.code))
     window.addEventListener('blur', () => {
-      for (const a of ACTIONS) this.held[a] = false
+      for (const a of ACTIONS) {
+        this.held[a] = false
+        this.keyHeld[a] = false
+        this.tapHeld[a] = false
+      }
     })
 
     const canvas = document.getElementById('view')
@@ -105,17 +113,22 @@ export class Input {
 
   tap(action, now = performance.now()) {
     this.held[action] = true
+    this.tapHeld[action] = true
     this.pressedAt[action] = now
     this.lastEvent = now
     setTimeout(() => {
-      this.held[action] = false
+      this.tapHeld[action] = false
+      this.held[action] = this.keyHeld[action]
     }, 90)
   }
 
   pollGamepad() {
     const pads = navigator.getGamepads ? navigator.getGamepads() : []
     const pad = [...pads].find(Boolean)
-    if (!pad) return
+    if (!pad) {
+      for (const a of ACTIONS) this.held[a] = this.keyHeld[a] || this.tapHeld[a]
+      return
+    }
     const ax = pad.axes[0] || 0
     const ay = pad.axes[1] || 0
     this.axis.x = Math.abs(ax) > 0.18 ? ax : 0
@@ -123,18 +136,15 @@ export class Input {
     const now = performance.now()
     const set = (action, on) => {
       if (on && !this.held[action]) this.pressedAt[action] = now
-      this.held[action] = on || this.held[action]
-      if (!on && !(this.touch.left || this.touch.right)) {
-        /* keyboard may still hold */
-      }
+      this.held[action] = on || this.keyHeld[action] || this.tapHeld[action]
     }
-    if (pad.buttons[0]?.pressed) set('roll', true)
-    if (pad.buttons[1]?.pressed) set('reach', true)
-    if (pad.buttons[2]?.pressed || pad.buttons[3]?.pressed) set('chute', true)
-    if (pad.buttons[14]?.pressed) this.held.left = true
-    if (pad.buttons[15]?.pressed) this.held.right = true
-    if (pad.buttons[12]?.pressed) this.held.flare = true
-    if (pad.buttons[13]?.pressed) this.held.dive = true
+    set('roll', !!pad.buttons[0]?.pressed)
+    set('reach', !!pad.buttons[1]?.pressed)
+    set('chute', !!(pad.buttons[2]?.pressed || pad.buttons[3]?.pressed))
+    set('left', !!pad.buttons[14]?.pressed)
+    set('right', !!pad.buttons[15]?.pressed)
+    set('flare', !!pad.buttons[12]?.pressed || ay < -0.18)
+    set('dive', !!pad.buttons[13]?.pressed || ay > 0.18)
   }
 
   sample() {
@@ -158,9 +168,9 @@ export class Input {
       bank: x,
       dive: Math.max(0, y),
       flare: Math.max(0, -y),
-      roll: this.consume('roll', now) || this.held.roll,
+      roll: this.consume('roll', now) || this.held.roll || this.buffered('roll', now),
       reach: this.held.reach || this.buffered('reach', now),
-      chute: this.consume('chute', now),
+      chute: this.consume('chute', now) || this.buffered('chute', now),
       now,
     }
   }

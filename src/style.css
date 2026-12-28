@@ -15,6 +15,6 @@ button{font:italic 800 28px "Barlow Condensed",sans-serif;letter-spacing:.04em;t
 #score{position:fixed;left:50%;top:18%;transform:translateX(-50%);font:italic 800 clamp(72px,16vw,160px)/1 "Barlow Condensed",sans-serif;z-index:3;text-shadow:0 4px 24px #000c;pointer-events:none}
 #white{position:fixed;inset:0;background:#fff;z-index:8}
 #boot{position:fixed;right:16px;bottom:12px;opacity:.5;margin:0}
-body[data-mode=fly] #title,body[data-mode=fly] #boot,body[data-mode=crash] #title{display:none}
+body[data-mode=fly] #title,body[data-mode=fly] #boot,body[data-mode=crash] #title,body[data-mode=crash] #boot{display:none}
 body[data-mode=title] #score{display:none}
-@media (max-width:700px){#title{left:5vw;right:5vw} h1{font-size:22vw}}
+@media (max-width:700px){#title{left:5vw;right:5vw;top:auto;bottom:8vh;transform:none} h1{font-size:22vw}}

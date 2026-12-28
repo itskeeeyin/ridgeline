@@ -58,8 +58,8 @@ export function integrateFlight(body, pose, dt, clearance) {
 
 export function canopyStep(body, pose, dt) {
   const v = body.vel
-  const targetSink = mix(5.4, 7.2, pose.dive) + pose.flare * 1.1
-  const targetFwd = mix(16, 11, pose.flare)
+  const targetSink = mix(7.6, 11.4, pose.dive) + pose.flare * 1.1
+  const targetFwd = mix(15, 10, pose.flare)
   body.heading += pose.bank * 1.05 * dt
   const ch = Math.cos(body.heading)
   const sh = Math.sin(body.heading)
