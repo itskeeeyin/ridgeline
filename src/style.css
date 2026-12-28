@@ -1,0 +1,20 @@
+@font-face{font-family:Barlow Condensed;font-style:italic;font-weight:800;font-display:swap;src:url(../node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-800-italic.woff2) format("woff2")}
+@font-face{font-family:IBM Plex Mono;font-style:normal;font-weight:500;font-display:swap;src:url(../node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2) format("woff2")}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:#120c08;color:#f4efe6;font:500 14px "IBM Plex Mono",monospace;user-select:none;touch-action:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#title{position:fixed;left:6vw;top:50%;transform:translateY(-50%);z-index:2;text-shadow:0 2px 18px #000a}
+.kicker{letter-spacing:.18em;text-transform:uppercase;opacity:.7;margin:0 0 8px}
+h1{font:italic 800 clamp(64px,14vw,140px)/.85 "Barlow Condensed",sans-serif;margin:0 0 12px;letter-spacing:-.03em}
+.best,.gearline{margin:0 0 18px;opacity:.85}
+.row{display:flex;gap:12px}
+button{font:italic 800 28px "Barlow Condensed",sans-serif;letter-spacing:.04em;text-transform:uppercase;border:0;cursor:pointer;padding:.45em 1em;border-radius:4px}
+.primary{background:#e8dcc8;color:#1a120c}
+.ghost{background:transparent;color:#f4efe6;border:1px solid #f4efe688}
+#score{position:fixed;left:50%;top:18%;transform:translateX(-50%);font:italic 800 clamp(72px,16vw,160px)/1 "Barlow Condensed",sans-serif;z-index:3;text-shadow:0 4px 24px #000c;pointer-events:none}
+#white{position:fixed;inset:0;background:#fff;z-index:8}
+#boot{position:fixed;right:16px;bottom:12px;opacity:.5;margin:0}
+body[data-mode=fly] #title,body[data-mode=fly] #boot,body[data-mode=crash] #title{display:none}
+body[data-mode=title] #score{display:none}
+@media (max-width:700px){#title{left:5vw;right:5vw} h1{font-size:22vw}}
