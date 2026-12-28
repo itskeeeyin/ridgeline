@@ -15,3 +15,7 @@ Open the page in a WebGL 2 browser. Hardware acceleration helps.
 - **Touch controls** are included: on-screen steer, dive, pull, and chute buttons.
 
 Esc or P pauses, R restarts, and M mutes sound. Open **?** for the in-game flight guide.
+
+## Where to play
+
+https://ridgeline-keeeyin.apps.grok.bot
