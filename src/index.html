@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#1a120c">
+<title>Ridgeline — Catch the pack</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body data-mode="title">
+<canvas id="view" aria-label="Wingsuit chase after a red parachute pack"></canvas>
+<div id="white" hidden></div>
+<main id="title">
+  <p class="kicker">Wingsuit descent</p>
+  <h1>RIDGELINE</h1>
+  <p class="best" id="best">Best height —</p>
+  <div class="row">
+    <button id="play" class="primary">Play</button>
+    <button id="gear" class="ghost">Gear</button>
+  </div>
+  <p class="gearline" id="gearline">Navy suit · mirror visor</p>
+</main>
+<div id="score" hidden></div>
+<p id="boot">Loading Jolt…</p>
+<noscript>This flight needs JavaScript and WebGL 2.</noscript>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

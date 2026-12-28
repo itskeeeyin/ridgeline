@@ -1,21 +1,21 @@
 # Ridgeline
 
-Ridgeline is an alpine wingsuit time trial set in the Swiss Alps. Thread the glowing rings, skim the cliffs, and land on the valley target.
+A third-person wingsuit chase. A red parachute pack slips from an open plane door. Catch it in the air, put it on, and open as low as you dare.
 
-Play the self-contained page `wingsuit.html` (the same game is served as `index.html` when this folder is hosted). Source for rebuilding is in `wingsuit-source.zip`.
+Play `index.html` or `wingsuit.html` from a local server (Jolt needs HTTP). Hardware acceleration helps.
 
 ## How to play
 
-Open the page in a WebGL 2 browser. Hardware acceleration helps.
+- **A / D** or **Left / Right** bank
+- **S / Down** dive, **W / Up** flare
+- **Space** rolls, **B** reaches, **E** opens the parachute
+- Gamepad: left stick banks and pitches, **A** rolls, **B** reaches, **X/Y** opens
+- Phone: left thumb flies, right thumb taps roll / reach / chute
 
-- **WASD** or the **arrow keys** steer and pitch. Release the keys to return to a steady glide.
-- Fly through the **glowing rings**. Each ring cuts time; chain consecutive rings for a combo.
-- **Skim the terrain** close to rock or ground for proximity points and a combo multiplier.
-- After the last ring, press **Space** to deploy the parachute and **land on the valley target**.
-- **Touch controls** are included: on-screen steer, dive, pull, and chute buttons.
+The start screen is the living jump. After the catch, one falling number shows metres above the ground. Lower is better. Records and gear stay in the browser. Nothing is for sale.
 
-Esc or P pauses, R restarts, and M mutes sound. Open **?** for the in-game flight guide.
+## Rebuild
 
-## Where to play
+Node.js 22+. `npm install`, `npm test`, `npm run build`. Serve with `npm run serve` and open http://127.0.0.1:8765/.
 
-https://ridgeline-keeeyin.apps.grok.bot
+Source lives in `src/`. Places are listed in `src/places.js` so later jumps can be added without rewriting flight, catch, or score.
